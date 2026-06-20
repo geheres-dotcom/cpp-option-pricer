@@ -1,81 +1,60 @@
 # C++ Option Pricing Library
 
-> An object-oriented option pricing library in modern C++, supporting European, digital, American and Asian options through three independent pricing engines: closed-form Black–Scholes, the Cox–Ross–Rubinstein binomial tree, and Monte-Carlo simulation.
->
-> *Bibliothèque de pricing d'options en C++ orienté objet — Black-Scholes, arbre binomial CRR et Monte-Carlo.*
+An object-oriented option pricing library written in C++. It values European, digital,
+American and Asian options through three independent engines: the closed-form
+Black-Scholes solution, the Cox-Ross-Rubinstein binomial tree, and Monte-Carlo
+simulation.
 
-![C++](https://img.shields.io/badge/C++-17-00599C?style=flat-square&logo=cplusplus&logoColor=white)
-![Build](https://img.shields.io/badge/build-g++%20%2F%20MSVC-success?style=flat-square)
-![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
+## Overview
 
----
+Every option derives from a common abstract base class, `Option`, which defines the
+payoff contract and a few capability flags (`isAsian`, `isAmericanOption`). Each pricing
+engine relies on this interface to value any option polymorphically, so adding a new
+payoff requires no change to the pricers.
 
-## ✨ Features
+Three engines are provided:
 
-- **Four option families** behind a single polymorphic `Option` interface
-  - European vanilla (call / put)
-  - European digital — cash-or-nothing (call / put)
-  - American (call / put), with early-exercise handling
-  - Asian — arithmetic-average, path-dependent (call / put)
-- **Three pricing engines**
-  - `BlackScholesPricer` — closed-form price **and** delta for European options
-  - `CRRPricer` — Cox–Ross–Rubinstein binomial tree, with optional closed-form binomial summation and American early exercise
-  - `BlackScholesMCPricer` — Monte-Carlo under geometric Brownian motion, with a 95% confidence interval
-- **Generic `BinaryTree<T>`** template backing the lattice methods
-- **`MT` singleton** wrapping a Mersenne-Twister (`std::mt19937`) for reproducible-by-design random sampling
-- Defensive **input validation** (non-negative expiry/strike, no-arbitrage check on the tree, Asian options rejected by the lattice pricer)
+- `BlackScholesPricer` returns the closed-form price and delta for European options.
+- `CRRPricer` builds a Cox-Ross-Rubinstein binomial tree. It prices European and
+  American options and handles early exercise; it rejects Asian options, which are
+  path-dependent.
+- `BlackScholesMCPricer` simulates geometric Brownian motion paths and returns the
+  discounted expected payoff together with a 95% confidence interval. It supports
+  path-dependent options such as Asians.
 
----
+A generic `BinaryTree<T>` template backs the lattice methods, and an `MT` singleton
+wraps a Mersenne-Twister generator (`std::mt19937`) for random sampling.
 
-## 🧩 Class Hierarchy
+## Class hierarchy
 
 ```
-Option  (abstract)
-├── EuropeanVanillaOption  (abstract)
+Option (abstract)
+├── EuropeanVanillaOption (abstract)
 │   ├── CallOption
 │   └── PutOption
-├── EuropeanDigitalOption  (abstract)
+├── EuropeanDigitalOption (abstract)
 │   ├── EuropeanDigitalCallOption
 │   └── EuropeanDigitalPutOption
-├── AmericanOption  (abstract)
+├── AmericanOption (abstract)
 │   ├── AmericanCallOption
 │   └── AmericanPutOption
-└── AsianOption  (abstract)        // overrides payoffPath() with the arithmetic average
+└── AsianOption (abstract)
     ├── AsianCallOption
     └── AsianPutOption
 ```
 
-The base class exposes the pure-virtual contract `payoff()`, `getStrike()`, `getOptionType()`, plus virtual hooks `payoffPath()`, `isAsian()` and `isAmericanOption()` that let each pricer dispatch correctly without `dynamic_cast` chains.
+## Building
 
----
+The project is standard C++17 with no external dependencies.
 
-## ⚙️ Pricing Engines
-
-| Engine | Class | Handles | Key methods |
-|---|---|---|---|
-| Black–Scholes (closed form) | `BlackScholesPricer` | European vanilla & digital | `operator()` → price, `delta()` |
-| Binomial tree | `CRRPricer` | European & American (vanilla/digital) | `compute()`, `operator()(closed_form)`, `getExercise(n, i)` |
-| Monte-Carlo | `BlackScholesMCPricer` | Any option, incl. path-dependent Asian | `generate(paths)`, `operator()`, `confidenceInterval()` |
-
-`CRRPricer` offers two constructors: one from `(up, down, interest_rate)` directly, and one from `(r, volatility)` that derives the up/down factors from the time step. It throws if the model admits arbitrage or if an Asian option is passed in.
-
----
-
-## 🚀 Build & Run
-
-The project is plain C++17 with no external dependencies.
-
-```bash
-# from the repository root
+```
 g++ -std=c++17 -O2 *.cpp -o option_pricer
 ./option_pricer
 ```
 
-On Windows it also builds as-is in Visual Studio (open the folder / add the files to a console project).
+It also builds in Visual Studio on Windows by adding the source files to a console project.
 
----
-
-## 💡 Usage Example
+## Usage
 
 ```cpp
 #include "CallOption.h"
@@ -89,62 +68,49 @@ On Windows it also builds as-is in Visual Studio (open the folder / add the file
 int main() {
     const double S0 = 100.0, r = 0.05, sigma = 0.20, T = 1.0, K = 100.0;
 
-    // 1) European call — closed-form Black–Scholes
+    // European call, closed-form Black-Scholes
     CallOption call(T, K);
     BlackScholesPricer bs(&call, S0, r, sigma);
-    std::cout << "BS  call price = " << bs() << "  | delta = " << bs.delta() << "\n";
+    std::cout << "BS call price = " << bs() << ", delta = " << bs.delta() << "\n";
 
-    // 2) European call — CRR binomial tree (100 steps)
+    // European call, CRR binomial tree with 100 steps
     CRRPricer crr(&call, 100, S0, r, sigma);
     std::cout << "CRR call price = " << crr() << "\n";
 
-    // 3) American put — CRR with early exercise
+    // American put, CRR with early exercise
     AmericanPutOption amPut(T, K);
     CRRPricer crrAm(&amPut, 100, S0, r, sigma);
-    std::cout << "CRR Am. put    = " << crrAm() << "\n";
+    std::cout << "CRR American put = " << crrAm() << "\n";
 
-    // 4) Asian call (monthly averaging) — Monte-Carlo
+    // Asian call with monthly averaging, Monte-Carlo
     std::vector<double> steps;
     for (int i = 1; i <= 12; ++i) steps.push_back(i * T / 12.0);
     AsianCallOption asian(steps, K);
     BlackScholesMCPricer mc(&asian, S0, r, sigma);
     mc.generate(100000);
     auto ci = mc.confidenceInterval();
-    std::cout << "MC  Asian call = " << mc()
-              << "  | 95% CI: [" << ci[0] << ", " << ci[1] << "]\n";
+    std::cout << "MC Asian call = " << mc()
+              << " (95% CI: [" << ci[0] << ", " << ci[1] << "])\n";
 
     return 0;
 }
 ```
 
----
+## File layout
 
-## 📁 Project Structure
+The option hierarchy lives in `Option.*`, `EuropeanVanillaOption.*`,
+`EuropeanDigitalOption.*`, `AmericanOption.*` and `AsianOption.*`, with the concrete
+payoffs in the corresponding `*CallOption` and `*PutOption` files. The pricers are in
+`BlackScholesPricer.*`, `CRRPricer.*` and `BlackScholesMCPricer.*`. `BinaryTree.h` holds
+the lattice template and `MT.*` the random number generator.
 
-```
-Option.* / EuropeanVanillaOption.* / EuropeanDigitalOption.* / AmericanOption.* / AsianOption.*   → option hierarchy
-CallOption.* / PutOption.* / EuropeanDigitalCallOption.* / EuropeanDigitalPutOption.*              → concrete European payoffs
-AmericanCallOption.* / AmericanPutOption.* / AsianCallOption.* / AsianPutOption.*                  → concrete American & Asian payoffs
-BlackScholesPricer.*       → closed-form pricer + delta
-CRRPricer.*                → binomial tree pricer (uses BinaryTree)
-BlackScholesMCPricer.*     → Monte-Carlo pricer (uses MT)
-BinaryTree.h               → generic lattice template
-MT.*                       → Mersenne-Twister RNG singleton
-```
+## Possible extensions
 
----
+- A cash-or-nothing closed-form for digital options (currently priced only by the
+  lattice and Monte-Carlo engines).
+- Further Greeks beyond delta (gamma, vega, theta, rho).
+- Variance reduction for the Monte-Carlo engine, such as antithetic or control variates.
 
-## 🗺️ Possible Improvements
+## Author
 
-- Cash-or-nothing closed-form for digital options (currently only the lattice/MC engines price them correctly).
-- Additional Greeks (gamma, vega, theta, rho) on the analytic pricer.
-- Variance-reduction for Monte-Carlo (antithetic variates, control variates).
-- Geometric Asian as an analytic control variate for the arithmetic Asian.
-
----
-
-## 📄 License
-
-Released under the MIT License. <!-- ajoute un fichier LICENSE si tu veux l'afficher -->
-
-*Author: Greg Romani — [github.com/geheres-dotcom](https://github.com/geheres-dotcom)*
+Greg Romani — github.com/geheres-dotcom
